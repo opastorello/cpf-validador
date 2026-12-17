@@ -27,6 +27,10 @@
     último: `*` no lugar do `1` em `151.879.820-95` dava `15*.187.982-09`. Agora
     troca só aquela posição: `15*.879.820-95`.
   - Backspace logo depois de um ponto ou do hífen não saía do lugar.
+- **A imagem publicada no GHCR saía sem o modelo do CAPTCHA.** O workflow de
+  release baixava o código sem o Git LFS e a imagem levava só o ponteiro de 132
+  bytes, então a fonte TRT3 não resolvia CAPTCHA. Imagem construída localmente
+  com o LFS instalado não era afetada.
 
 ## v2.0.2
 

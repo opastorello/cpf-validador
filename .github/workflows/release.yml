@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # sem isto a imagem leva o ponteiro do LFS no lugar do modelo do CAPTCHA
+          lfs: true
 
       - name: Extrair versao
         id: ver
