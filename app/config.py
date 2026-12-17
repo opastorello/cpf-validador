@@ -60,6 +60,13 @@ RATE_LIMIT_CPF       = _str("RATE_LIMIT_CPF", "10/minute")
 RATE_LIMIT_CPFS    = _str("RATE_LIMIT_CPFS", "5/minute")
 RATE_LIMIT_MASK         = _str("RATE_LIMIT_MASK", "3/minute")
 RATE_LIMIT_VARIACOES    = _str("RATE_LIMIT_VARIACOES", "3/minute")
+RATE_LIMIT_COMPROVANTE  = _str("RATE_LIMIT_COMPROVANTE", "10/minute")
+
+# ── Comprovante de Pix ───────────────────────────────────────
+MAX_COMPROVANTE_MB      = _int("MAX_COMPROVANTE_MB", 10)
+# O comprovante traz dados de terceiros que o banco mascarou de propósito: em
+# produção a leitura só existe para quem tem token
+COMPROVANTE_LIBERADO    = bool(API_TOKEN) or not IS_PRODUCTION
 
 # ── Observabilidade ──────────────────────────────────────────
 # DEBUG mostra cada tentativa de CAPTCHA; INFO mostra só o resultado da consulta

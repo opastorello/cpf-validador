@@ -1,7 +1,20 @@
 # Changelog
 
-## v2.0.3
+## v2.1.0
 
+- **Comprovante de Pix preenche a busca.** Arraste o arquivo para a página, cole o
+  print ou escolha o arquivo: a interface preenche nome e CPF de quem está
+  mascarado, e pergunta qual quando pagador e recebedor estão. Ela não consulta
+  sozinha, porque um dígito lido errado buscaria outra pessoa.
+  - Lê PDF, JPG, PNG e WebP. Imagem e PDF escaneado usam OCR local (RapidOCR); o
+    arquivo não sai do servidor, não vai para disco e não aparece no log
+  - Quando a chave Pix é o próprio CPF, o número já sai completo
+  - Rota `POST /comprovante/ler`, para usar sem a interface
+  - Em `production` só funciona com `API_TOKEN` configurado
+- O OCR é opcional, como o PyTorch: `requirements-ocr.txt` ou, no Docker,
+  `--build-arg COM_OCR=false` para deixá-lo de fora. Sem ele, só PDF com texto é lido.
+- Novas variáveis `RATE_LIMIT_COMPROVANTE` e `MAX_COMPROVANTE_MB`, e a métrica
+  `comprovante_total{result}`.
 - **O campo de CPF da interface mudava o número colado ou digitado.**
   - Máscara com símbolo fora da lista de curingas, comum em PDF e app de banco,
     perdia os símbolos e os dígitos deslizavam: `•••.879.820-••` virava

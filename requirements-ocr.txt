@@ -1,0 +1,5 @@
+# OCR para ler comprovante de Pix em imagem (JPG, PNG, print, PDF escaneado).
+# Os modelos vêm no pacote: nada é baixado em execução nem enviado para fora.
+# Sem isto o servidor funciona igual e lê só comprovante em PDF com texto.
+rapidocr>=3.10,<4
+onnxruntime>=1.20

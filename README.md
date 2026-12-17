@@ -44,6 +44,7 @@ Para confirmar a titularidade de um CPF, o sistema consulta o **TRT3** — que e
 | `POST` | `/consulta/cpfs` | 5/min por IP | Confirma lista de CPFs em paralelo |
 | `POST` | `/consulta/buscar-por-mascara` | 3/min por IP | Descobre CPF por máscara com curingas |
 | `POST` | `/consulta/buscar-por-variacoes` | 3/min por IP | Descobre CPF correto a partir de variações |
+| `POST` | `/comprovante/ler` | 10/min por IP | Lê nome e CPF de um comprovante de Pix (PDF ou imagem) |
 | `GET`  | `/auth/check` | — | Valida o token — `401` se ausente/incorreto, `200` se válido |
 | `GET`  | `/health` | — | Health check — retorna `{"status": "ok"}` |
 
@@ -74,6 +75,7 @@ app/
 ├── rate_limit.py       # Limiter compartilhado por main.py e routers/consulta.py
 ├── metrics.py          # Métricas Prometheus
 ├── services/
+│   ├── comprovante.py  # Nome e CPF de comprovante de Pix: pypdf + OCR opcional
 │   ├── cpf.py          # Validação, variações e geração por máscara (zero deps de framework)
 │   └── sources/        # Fontes de consulta — escolhidas por SOURCE no .env
 │       ├── base.py       # Contrato: ABC Fonte + formato do retorno
@@ -84,6 +86,7 @@ app/
 ├── routers/
 │   ├── cpf.py          # POST /cpf/validate, POST /cpf/variations
 │   ├── consulta.py     # POST /consulta/cpf, /cpfs, /buscar-por-mascara, /buscar-por-variacoes
+│   ├── comprovante.py  # POST /comprovante/ler
 │   └── ui.py           # GET / — interface web
 └── captcha/
     ├── model.py        # Arquitetura CRNN (CNN + BiLSTM + CTC Loss)
@@ -133,8 +136,10 @@ imagem. O CAPTCHA do TCU é proof-of-work, resolvido com a biblioteca padrão. S
 vai usar `SOURCE=trt3`:
 
 ```bash
-docker build --build-arg COM_TRT3=false .   # 473 MB em vez de 1.76 GB
+docker build --build-arg COM_TRT3=false --build-arg COM_OCR=false .   # 473 MB em vez de 1.76 GB
 ```
+
+O `COM_OCR=false` deixa de fora também o OCR dos comprovantes, outros ~395 MB.
 
 Subir essa imagem com `SOURCE=trt3` falha no boot com a instrução de como instalar, em vez
 de subir e quebrar na primeira consulta.
@@ -215,6 +220,8 @@ Todas as opções são lidas de variáveis de ambiente ou do arquivo `.env` na r
 | `RATE_LIMIT_MASK` | `3/minute` | Rate limit de `/consulta/buscar-por-mascara` por IP |
 | `RATE_LIMIT_VARIACOES` | `3/minute` | Rate limit de `/consulta/buscar-por-variacoes` por IP |
 | `CAPTCHA_MODEL_PATH` | *(vazio — usa `app/captcha/captcha_model.pt`)* | Path absoluto para o modelo `.pt` (útil para montar modelo externo) |
+| `RATE_LIMIT_COMPROVANTE` | `10/minute` | Rate limit de `/comprovante/ler` por IP |
+| `MAX_COMPROVANTE_MB` | `10` | Tamanho máximo do comprovante enviado |
 | `METRICS_PUBLIC` | `false` | `true` abre `/metrics` sem token também em `production` |
 | `LOG_LEVEL` | `INFO` | Nível de log da consulta ao TRT3. `DEBUG` mostra cada tentativa de CAPTCHA |
 | `FORWARDED_ALLOW_IPS` | `*` | Proxies em que confiar para ler `X-Forwarded-For`. Necessário para o rate limit contar por IP real atrás de proxy |
@@ -284,7 +291,7 @@ que é de uma só:
 | `trt3_*` | `trt3_captcha_attempts_total`, `trt3_captcha_result_total`, `trt3_pdf_parsed_total`, `trt3_session_resets_total` | Específicas do scraping do TRT3 |
 | `tcu_*` | `tcu_pow_duration_seconds`, `tcu_pow_counter`, `tcu_concurrent_queries`, `tcu_http_errors_total` | Específicas do proof-of-work do TCU |
 | `cpf_*` | `cpf_validations_total`, `cpf_mask_searches_total`, `cpf_bulk_size` | Operações de CPF, sem rede |
-| — | `mcp_calls_total{tool,result}`, `http_rate_limit_total{endpoint}` | Uso da aplicação |
+| — | `mcp_calls_total{tool,result}`, `http_rate_limit_total{endpoint}`, `comprovante_total{result}` | Uso da aplicação |
 
 O resultado de `consulta_queries_total` distingue `found`, `not_found`, `not_registered`
 (o CPF não existe na base), `indeterminate` e `error`.
@@ -387,6 +394,36 @@ Um caractere que não seja dígito, curinga ou separador é rejeitado com `422` 
 
 > Máximo de 5 wildcards na parte base (posições 0–8) = até 100.000 combinações. Configurável via `MAX_WILDCARDS_IN_MASK`.
 
+### Ler um comprovante de Pix
+
+O comprovante já traz o nome e o CPF mascarado, que é o que a busca por máscara precisa. Na interface, arraste o arquivo para a página, cole o print (Ctrl+V) ou escolha o arquivo: os campos são preenchidos com quem está com o CPF mascarado. Se pagador e recebedor estiverem, você escolhe qual; quem já aparece com o CPF completo só é usado quando não há ninguém mascarado. A consulta só começa quando você clica em **Verificar**.
+
+Pela API, o arquivo vai no corpo da requisição:
+
+```bash
+curl -X POST http://localhost:8000/comprovante/ler \
+  -H "Content-Type: application/pdf" \
+  --data-binary @comprovante.pdf
+```
+
+```json
+{
+  "leitura": "pdf",
+  "partes": [
+    {"papel": "recebedor", "nome": "EMPRESA EXEMPLO LTDA", "cpf": null},
+    {"papel": "pagador", "nome": "FULANO DE TAL", "cpf": "***.879.820-**"}
+  ]
+}
+```
+
+- **Formatos:** PDF, JPG, PNG e WebP. PDF com texto é lido direto (`pdf`); imagem (`ocr`) e PDF escaneado (`pdf-ocr`) passam por OCR — confira os dígitos antes de usar
+- **`cpf: null`:** o comprovante não traz CPF daquela pessoa, porque é empresa ou porque o banco omite
+- **Chave Pix que é o CPF:** quando ela combina com a máscara, o CPF já sai completo
+- **Privacidade:** o arquivo é processado em memória, no próprio servidor, e descartado; o log registra tipo e tamanho, nunca o conteúdo
+- **Acesso:** em `production` exige `API_TOKEN` configurado. Sem token a área some da interface e a rota responde `403`
+
+O OCR é opcional: local, `pip install -r requirements-ocr.txt`; no Docker já vem, e `--build-arg COM_OCR=false` o deixa de fora. São ~395 MB na imagem. Sem ele, imagem responde `501` e PDF com texto continua funcionando.
+
 ### Recuperar CPF com erros ou dígito faltando
 
 ```bash
@@ -480,7 +517,8 @@ python -m app.captcha.registry
 | [altcha-solver](https://github.com/opastorello/altcha-solver) | Proof-of-work do CAPTCHA Altcha (fonte TCU) |
 | [PyTorch](https://github.com/pytorch/pytorch) | Rede neural CRNN para o CAPTCHA de imagem (fonte TRT3, opcional) |
 | [torchvision](https://github.com/pytorch/vision) | Transforms e augmentation de imagem (fonte TRT3, opcional) |
-| [pypdf](https://github.com/py-pdf/pypdf) | Extração de dados do PDF de certidão |
+| [pypdf](https://github.com/py-pdf/pypdf) | Extração de dados do PDF de certidão e do comprovante de Pix |
+| [RapidOCR](https://github.com/RapidAI/RapidOCR) | OCR local dos comprovantes em imagem (opcional) |
 | [Pillow](https://github.com/python-pillow/Pillow) | Processamento de imagem |
 | [python-dotenv](https://github.com/theskumar/python-dotenv) | Carregamento de variáveis do `.env` |
 
