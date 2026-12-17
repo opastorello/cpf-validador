@@ -64,6 +64,7 @@ app/
 ├── metrics.py        # métricas Prometheus
 ├── mcp_server.py     # FastMCP("cpf-validador") — 6 tools
 ├── services/
+│   ├── comprovante.py # comprovante de Pix → nome e CPF (pypdf + OCR opcional)
 │   ├── cpf.py        # módulo-11, máscaras e variações — lógica pura
 │   └── sources/
 │       ├── base.py     # ABC Fonte, contrato do retorno, MSG_*, mascarar_cpf
@@ -74,6 +75,7 @@ app/
 ├── routers/
 │   ├── cpf.py        # /cpf/validate, /cpf/variations
 │   ├── consulta.py   # /consulta/cpf, /cpfs, /buscar-por-mascara, /buscar-por-variacoes (+ /stream)
+│   ├── comprovante.py # /comprovante/ler — arquivo no corpo da requisição
 │   └── ui.py         # GET / — HTML+CSS+JS numa string Python
 └── captcha/          # CRNN do TRT3: model, predictor, dataset, train, collector, registry
 tests/                # pytest; fixtures/ tem respostas reais do TRT3 com dados fictícios
@@ -184,6 +186,7 @@ assíncronos.
 | POST | `/consulta/cpfs` | 5/min por IP | consulta lista em paralelo |
 | POST | `/consulta/buscar-por-mascara` | 3/min por IP | candidatos de máscara |
 | POST | `/consulta/buscar-por-variacoes` | 3/min por IP | candidatos de CPF errado/parcial |
+| POST | `/comprovante/ler` | 10/min por IP | nome e CPF de um comprovante de Pix |
 | GET | `/auth/check` | — | valida o token (401 se inválido) |
 | GET | `/health` | — | healthcheck do Docker, sempre aberto |
 | GET | `/metrics` | — | Prometheus |
@@ -208,6 +211,11 @@ O campo de CPF (bloco `CPF mask`) converte para `*` os curingas do servidor e os
 PDF e app de banco (`•` `●` `×` `█`…), acha o CPF no meio do texto colado e, ao colar,
 substitui o campo inteiro. Com o campo cheio, digitar no meio troca a posição sem empurrar
 o resto.
+
+**Comprovante de Pix** (`services/comprovante.py`) — PDF com texto via pypdf, imagem via RapidOCR
+(opcional, `requirements-ocr.txt`). Devolve `papel`, `nome` e `cpf` de cada parte; a interface
+preenche os campos e espera o clique. Arquivo só em memória, conteúdo fora do log, e em
+`production` exige `API_TOKEN`.
 
 O JavaScript da interface é testado rodando no Node (`tests/test_ui_js.py`).
 
@@ -263,6 +271,7 @@ contra `tests/fixtures/`, que são respostas reais com dados fictícios.
 | `test_trt3_parsers.py`, `test_trt3_falhas.py` | parsing e caminhos de falha do TRT3 |
 | `test_logging.py` | CPF mascarado e nome só em DEBUG |
 | `test_metrics.py` | `/metrics` de verdade, sem mock |
+| `test_comprovante.py` | layouts de comprovante, OCR real (pulado sem `rapidocr`) e a rota |
 | `test_ui_js.py` | JavaScript da interface, no Node |
 
 Bug corrigido ganha teste que falharia antes da correção.

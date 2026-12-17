@@ -1,4 +1,5 @@
 -r requirements-trt3.txt
+-r requirements-ocr.txt
 ddddocr>=1.4.11
 # faixa fechada: com pyproject.toml as regras são explícitas, mas manter o
 # minor evita que um bump mude auto-fix ou formatação sem aviso

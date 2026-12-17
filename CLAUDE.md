@@ -65,6 +65,7 @@ app/
 ├── auth.py           # TokenMiddleware — autenticação via API_TOKEN + controle prod/dev via ENV
 ├── rate_limit.py     # Limiter compartilhado — main.py e routers/consulta.py precisam do mesmo objeto
 ├── services/
+│   ├── comprovante.py # Nome e CPF de comprovante de Pix (pypdf + OCR opcional)
 │   ├── cpf.py        # Lógica pura de CPF (zero deps de framework)
 │   └── sources/      # Fontes de consulta — a fonte ativa vem de SOURCE no .env
 │       ├── base.py     # ABC Fonte + contrato do retorno + mascarar_cpf (log)
@@ -75,6 +76,7 @@ app/
 ├── routers/
 │   ├── cpf.py        # POST /cpf/validate, POST /cpf/variations
 │   ├── consulta.py   # POST /consulta/cpf, /cpfs, /buscar-por-mascara, /buscar-por-variacoes
+│   ├── comprovante.py # POST /comprovante/ler — corpo bruto, não multipart
 │   └── ui.py         # GET / — interface web com gate de autenticação
 └── captcha/
     ├── model.py       # Arquitetura CRNN (CNN + BiLSTM + CTC Loss)
@@ -114,6 +116,7 @@ app/
 | POST | `/consulta/cpfs` | 5/min por IP | Consulta lista de CPFs em paralelo |
 | POST | `/consulta/buscar-por-mascara` | 3/min por IP | Consulta CPFs por máscara com curingas |
 | POST | `/consulta/buscar-por-variacoes` | 3/min por IP | Consulta variações de CPF parcial |
+| POST | `/comprovante/ler` | 10/min por IP | Nome e CPF de um comprovante de Pix |
 | GET | `/auth/check` | — | Valida o token (401 se inválido) — usado pelo gate da UI |
 | GET | `/health` | — | Health check (sempre aberto — healthcheck do Docker) |
 | GET | `/metrics` | — | Métricas Prometheus (token em `production`) |
@@ -143,6 +146,19 @@ O campo de CPF da interface (`routers/ui.py`, bloco `CPF mask`) normaliza antes 
 - Colar 9 posições ou mais substitui o campo inteiro; `extrairCpf` acha o CPF no meio do texto
 - Campo cheio: digitar no meio troca a posição, nunca empurra o resto
 - `tests/test_ui_js.py` roda o bloco no Node com um campo falso que tem cursor
+
+### Comprovante de Pix
+`services/comprovante.py` transforma PDF ou imagem em linhas de texto e acha quem pagou e quem
+recebeu. Só lê: não consulta fonte, e a interface preenche os campos sem buscar sozinha.
+
+- **Sem modelo por banco.** `extrair_partes` conhece dois layouts: seção por pessoa ("Dados de
+  quem recebeu", "Destino", "Para") e a lista "Origem e destino". Banco novo que falhar entra
+  como caso em `tests/test_comprovante.py`, com nome e CPF fictícios
+- O OCR erra os curingas, não os dígitos: `_SO_O_MEIO` aceita só `879.820-` quando há rótulo
+- OCR opcional (`requirements-ocr.txt`, `COM_OCR` no Docker), importado só no primeiro uso
+- O arquivo nunca vai para disco nem o conteúdo para o log. Por isso a rota lê o corpo bruto:
+  o parser de multipart grava em arquivo temporário acima de 1 MB
+- Em `production` sem `API_TOKEN` a rota responde 403 e a área some (`COMPROVANTE_LIBERADO`)
 
 ### Variações de CPF
 `services/cpf.py::generate_valid_variations` modela **um** erro de digitação. Os candidatos,
@@ -198,7 +214,7 @@ Dois grupos, separados pelo que é conceito de consulta e o que é do scraping:
   `sources/__init__.py::_consultar_medindo`, para toda fonte ser medida igual
 - `trt3_*` — CAPTCHA de imagem, PDF, resets de sessão e erros HTTP
 - `tcu_*` — duração e contador do proof-of-work, concorrência e erros HTTP
-- `cpf_*`, `mcp_calls_total`, `http_rate_limit_total` — da aplicação
+- `cpf_*`, `mcp_calls_total`, `http_rate_limit_total`, `comprovante_total` — da aplicação
 
 ### Logs da consulta
 Dois loggers, configurados pelo root logger em `main.py` via `LOG_LEVEL`:

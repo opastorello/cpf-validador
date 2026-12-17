@@ -164,6 +164,12 @@ http_rate_limit_total = Counter(
     ["endpoint"],
 )
 
+comprovante_total = Counter(
+    "comprovante_total",
+    "Comprovantes de Pix recebidos por forma de leitura",
+    ["result"],  # pdf | ocr | pdf-ocr | error
+)
+
 mcp_calls_total = Counter(
     "mcp_calls_total",
     "Chamadas recebidas via MCP por ferramenta e resultado",

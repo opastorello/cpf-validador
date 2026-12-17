@@ -11,7 +11,7 @@ from app import metrics as _m
 from app.auth import TokenMiddleware
 from app.mcp_server import mcp
 from app.rate_limit import limiter
-from app.routers import consulta, cpf, ui
+from app.routers import comprovante, consulta, cpf, ui
 from app.services import sources
 
 logging.basicConfig(
@@ -44,7 +44,7 @@ app = FastAPI(
         "**Autenticação:** quando `API_TOKEN` está configurado, todos os endpoints (exceto `/`) "
         "exigem `Authorization: Bearer <token>`. Use o botão **Authorize** acima para informar o token."
     ),
-    version="2.0.3",
+    version="2.1.0",
     lifespan=_mcp_app.lifespan,
     swagger_ui_parameters={"persistAuthorization": True},
 )
@@ -112,6 +112,7 @@ async def auth_check():
 app.include_router(ui.router)
 app.include_router(cpf.router)
 app.include_router(consulta.router, prefix="/consulta", tags=["consulta"])
+app.include_router(comprovante.router, prefix="/comprovante", tags=["comprovante"])
 
 Instrumentator().instrument(app).expose(app, include_in_schema=False)
 

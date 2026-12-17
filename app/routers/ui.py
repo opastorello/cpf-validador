@@ -3,6 +3,7 @@ from html import escape
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
+from app import config as _cfg
 from app.auth import _TOKEN
 from app.services.sources import get_fonte
 
@@ -66,6 +67,50 @@ _HTML = r"""<!DOCTYPE html>
     }
 
     .wrap { width: 100%; max-width: 460px; }
+
+    /* ── comprovante ── */
+    .comp-zona {
+      display: block;
+      width: 100%;
+      margin: 0 0 15px;
+      padding: 14px;
+      background: none;
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 1.5;
+      font-family: inherit;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .comp-zona:hover:not(:disabled), .comp-zona:focus-visible, .comp-zona.sobre { background: none; border-color: var(--accent-h); color: var(--text); }
+    .comp-zona u { text-underline-offset: 3px; }
+    .comp-zona span { white-space: nowrap; }
+    .comp-estreito { display: none; }
+    /* tela de celular: não há o que arrastar, e a frase inteira quebraria */
+    @media (max-width: 460px) { .comp-largo { display: none; } .comp-estreito { display: inline; } }
+    .comp-partes { margin: -5px 0 15px; }
+    .comp-partes:empty { display: none; }
+    .comp-parte {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 9px 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+    }
+    .comp-parte small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .comp-parte:not(:disabled):hover, .comp-parte[aria-pressed=true] { background: var(--surface2); border-color: var(--accent-h); }
 
     /* ── tabs ── */
     .tabs {
@@ -517,6 +562,11 @@ _HTML = r"""<!DOCTYPE html>
     <!-- aba consultar -->
     <div class="tab-panel active" id="panel-consultar">
       <div class="card">
+        <div id="comp" hidden>
+          <button type="button" class="comp-zona" id="comp-zona"></button>
+          <input type="file" id="comp-arquivo" accept="application/pdf,image/jpeg,image/png,image/webp" hidden>
+          <div class="comp-partes" id="comp-partes" aria-live="polite"></div>
+        </div>
         <div class="field">
           <label>CPF</label>
           <input id="cpf" type="text" placeholder="000.000.000-00"
@@ -707,6 +757,100 @@ _HTML = r"""<!DOCTYPE html>
         download: filename
       });
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+
+    /* ── comprovante de Pix ── */
+    const COMPROVANTE   = __COMPROVANTE__;
+    const $compZona     = document.getElementById('comp-zona');
+    const $compArquivo  = document.getElementById('comp-arquivo');
+    const $compPartes   = document.getElementById('comp-partes');
+    const COMP_CONVITE  = '<span class="comp-largo">Arraste, cole ou <u>escolha</u> um comprovante de Pix</span>'
+                        + '<span class="comp-estreito"><u>Escolha</u> um comprovante de Pix</span>';
+    const COMP_PAPEL    = {pagador: 'Quem pagou', recebedor: 'Quem recebeu'};
+    let _compVez = 0;   // só a leitura mais recente pode mexer na tela
+
+    function compAviso(txt) {
+      $compPartes.innerHTML = '';
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = txt;
+      $compPartes.appendChild(p);
+    }
+
+    function limparComprovante() { _compVez++; $compZona.innerHTML = COMP_CONVITE; $compPartes.innerHTML = ''; }
+
+    function usarParte(parte, botao) {
+      $cpf.value  = pontuar(posicoes(parte.cpf));
+      $nome.value = parte.nome || '';
+      $compPartes.querySelectorAll('.comp-parte').forEach(b => b.setAttribute('aria-pressed', b === botao));
+    }
+
+    function mostrarPartes({partes, leitura}) {
+      // Quem interessa é quem está mascarado. CPF que já veio inteiro (a chave Pix)
+      // só entra se não houver mascarado; sem CPF, não há o que verificar
+      const mascarados = partes.filter(p => p.cpf && p.cpf.includes('*'));
+      const comCpf = mascarados.length ? mascarados : partes.filter(p => p.cpf);
+      // Uma linha só, inclusive no celular: até uns 45 caracteres
+      const lidoDeImagem = leitura !== 'pdf';
+      compAviso(!comCpf.length ? 'Nenhum CPF encontrado no comprovante.'
+        : comCpf.length > 1 ? (lidoDeImagem ? 'Selecione quem verificar e confira os dígitos.' : 'Selecione quem verificar.')
+        : lidoDeImagem ? 'Lido de imagem: confira os dígitos.' : 'Campos preenchidos.');
+      // Preenche, mas não consulta: um dígito lido errado buscaria outra pessoa.
+      // Com uma pessoa só não há o que escolher, e o cartão repetiria os campos
+      if (comCpf.length === 1) { usarParte(comCpf[0]); return; }
+      for (const parte of comCpf) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'comp-parte';
+        b.innerHTML = `<small>${esc(COMP_PAPEL[parte.papel] || 'No comprovante')}</small>${esc(parte.nome || 'Nome não identificado')}`
+                    + `<small>${esc(parte.cpf)}</small>`;
+        b.onclick = () => usarParte(parte, b);
+        $compPartes.appendChild(b);
+      }
+    }
+
+    async function lerComprovante(arquivo) {
+      limparComprovante();
+      const vez = _compVez;
+      $compZona.textContent = 'Lendo comprovante…';
+      try {
+        const r = await fetch('/comprovante/ler', {method: 'POST', body: arquivo, headers: authH()});
+        const d = await r.json().catch(() => ({}));
+        if (vez !== _compVez) return;
+        if (r.ok) mostrarPartes(d);
+        else compAviso(r.status === 429 ? 'Limite de envios atingido. Aguarde 1 minuto.' : d.detail || `Erro HTTP ${r.status}`);
+      } catch {
+        if (vez === _compVez) compAviso('Falha no envio. Tente novamente.');
+      }
+      if (vez === _compVez) $compZona.innerHTML = COMP_CONVITE;
+    }
+
+    if (COMPROVANTE) {
+      document.getElementById('comp').hidden = false;
+      $compZona.innerHTML = COMP_CONVITE;
+      $compZona.onclick = () => $compArquivo.click();
+      $compArquivo.onchange = () => {
+        if ($compArquivo.files[0]) lerComprovante($compArquivo.files[0]);
+        $compArquivo.value = '';   // escolher o mesmo arquivo de novo também conta
+      };
+      const temArquivo = e => [...(e.dataTransfer?.types || [])].includes('Files') && !(AUTH_REQUIRED && !getToken());
+      // Na página toda: arquivo solto fora da área faria o navegador abri-lo
+      document.addEventListener('dragover', e => { if (temArquivo(e)) { e.preventDefault(); $compZona.classList.add('sobre'); } });
+      document.addEventListener('dragleave', e => { if (!e.relatedTarget) $compZona.classList.remove('sobre'); });
+      document.addEventListener('drop', e => {
+        if (!temArquivo(e)) return;
+        e.preventDefault();
+        $compZona.classList.remove('sobre');
+        if (e.dataTransfer.files[0]) { switchTab('consultar'); lerComprovante(e.dataTransfer.files[0]); }
+      });
+      document.addEventListener('paste', e => {
+        const arquivo = e.clipboardData.files[0];
+        // Texto copiado do Word ou do Excel vem com uma imagem junto: vale o texto
+        if (!arquivo || e.clipboardData.getData('text') || (AUTH_REQUIRED && !getToken())) return;
+        e.preventDefault();
+        switchTab('consultar');
+        lerComprovante(arquivo);
+      });
     }
 
     /* ── main ── */
@@ -1211,6 +1355,7 @@ _HTML = r"""<!DOCTYPE html>
 
     function fillFromHistory(cpf, nome) {
       switchTab('consultar');
+      limparComprovante();
       $cpf.value = cpf;
       $nome.value = nome || '';
       $out.innerHTML = '';
@@ -1241,5 +1386,6 @@ async def ui():
     usa_captcha = "true" if fonte.usa_captcha else "false"
     return (_HTML.replace("__AUTH_REQUIRED__", auth_required)
                  .replace("__USA_CAPTCHA__", usa_captcha)
+                 .replace("__COMPROVANTE__", "true" if _cfg.COMPROVANTE_LIBERADO else "false")
                  .replace("__FONTE_ROTULO__", escape(fonte.rotulo))
                  .replace("__FONTE_NOME__", escape(fonte.nome)))

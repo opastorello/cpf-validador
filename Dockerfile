@@ -14,13 +14,18 @@ RUN if [ "$COM_TRT3" = "true" ]; then \
         --index-url https://download.pytorch.org/whl/cpu; \
     fi
 
-COPY requirements.txt requirements-trt3.txt ./
+# OCR dos comprovantes de Pix em imagem. Sem ele só PDF com texto é lido:
+#   docker build --build-arg COM_OCR=false .
+ARG COM_OCR=true
+
+COPY requirements.txt requirements-trt3.txt requirements-ocr.txt ./
 # torch/torchvision já instalados acima — pip verifica versão e pula, sem re-download
 RUN if [ "$COM_TRT3" = "true" ]; then \
       pip install --no-cache-dir -r requirements-trt3.txt; \
     else \
       pip install --no-cache-dir -r requirements.txt; \
     fi
+RUN if [ "$COM_OCR" = "true" ]; then pip install --no-cache-dir -r requirements-ocr.txt; fi
 
 COPY app/ ./app/
 
