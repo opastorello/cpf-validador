@@ -204,6 +204,11 @@ dicionário** (`{"erro": ...}`) em vez de `HTTPException`, e cada chamada conta 
 3. CPF válido → `/consulta/cpf`
 4. mostra `mensagem` como veio da fonte; nada de texto específico de fonte no JS
 
+O campo de CPF (bloco `CPF mask`) converte para `*` os curingas do servidor e os símbolos de
+PDF e app de banco (`•` `●` `×` `█`…), acha o CPF no meio do texto colado e, ao colar,
+substitui o campo inteiro. Com o campo cheio, digitar no meio troca a posição sem empurrar
+o resto.
+
 O JavaScript da interface é testado rodando no Node (`tests/test_ui_js.py`).
 
 ### 5. Autenticação (`auth.py`)

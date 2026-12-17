@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.0.3
+
+- **O campo de CPF da interface mudava o número colado ou digitado.**
+  - Máscara com símbolo fora da lista de curingas, comum em PDF e app de banco,
+    perdia os símbolos e os dígitos deslizavam: `•••.879.820-••` virava
+    `879.820`. `•`, `●`, `∙`, `·`, `∗`, `＊`, `×`, `■` e `█` agora viram `*`.
+  - Colar com um CPF já no campo não trocava nada, ou misturava os dois. Colar
+    um CPF agora substitui o campo inteiro.
+  - Colar uma linha com nome ou data junto aproveitava o `X` do nome como
+    curinga e os dígitos da data. O CPF agora é localizado dentro do texto.
+  - Digitar no meio de um CPF completo empurrava os outros dígitos e perdia o
+    último: `*` no lugar do `1` em `151.879.820-95` dava `15*.187.982-09`. Agora
+    troca só aquela posição: `15*.879.820-95`.
+  - Backspace logo depois de um ponto ou do hífen não saía do lugar.
+
 ## v2.0.2
 
 - **CPF com um dígito errado gerava 82 variações** em vez de uma ou duas. A
