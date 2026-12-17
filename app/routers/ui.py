@@ -596,16 +596,53 @@ _HTML = r"""<!DOCTYPE html>
     const $el     = document.getElementById('elapsed');
 
     /* ── CPF mask ── */
-    $cpf.addEventListener('input', function() {
-      const prev = this.value, pos = this.selectionStart;
-      let raw = prev.replace(/[xX?_#]/g,'*').replace(/[^\d*]/g,'').slice(0,11);
-      let fmt = raw;
-      if (raw.length > 9)      fmt = raw.slice(0,3)+'.'+raw.slice(3,6)+'.'+raw.slice(6,9)+'-'+raw.slice(9);
-      else if (raw.length > 6) fmt = raw.slice(0,3)+'.'+raw.slice(3,6)+'.'+raw.slice(6);
-      else if (raw.length > 3) fmt = raw.slice(0,3)+'.'+raw.slice(3);
+    // Curingas do servidor mais os símbolos com que PDF, Word e app de banco
+    // mascaram. Símbolo fora desta lista é descartado e puxa os dígitos para a
+    // esquerda: '•••.879.820-••' virava '879.820', que é outro número.
+    const CURINGAS = /[*xX?_#•●∙·∗＊×■█]/g;
+    // CPF completo no meio de um texto, já com os curingas trocados por '*'.
+    const CPF_NO_TEXTO = /(?:^|[^\d*])((?:[\d*]{3}[^\d*a-zA-Z]{0,3}){3}[\d*]{2})(?![\d*])/;
+
+    const posicoes = txt => txt.replace(CURINGAS,'*').replace(/[^\d*]/g,'');
+
+    function extrairCpf(txt) {
+      const m = txt.replace(CURINGAS,'*').match(CPF_NO_TEXTO);
+      return posicoes(m ? m[1] : txt).slice(0,11);
+    }
+
+    function pontuar(raw) {
+      if (raw.length > 9) return raw.slice(0,3)+'.'+raw.slice(3,6)+'.'+raw.slice(6,9)+'-'+raw.slice(9);
+      if (raw.length > 6) return raw.slice(0,3)+'.'+raw.slice(3,6)+'.'+raw.slice(6);
+      if (raw.length > 3) return raw.slice(0,3)+'.'+raw.slice(3);
+      return raw;
+    }
+
+    $cpf.addEventListener('input', function(e) {
+      let raw = posicoes(this.value);
+      // O cursor é contado em dígitos, não em caracteres: os pontos entram e saem
+      let antes = posicoes(this.value.slice(0, this.selectionStart)).length;
+      // Campo cheio: o que foi digitado substitui o que vem logo depois do
+      // cursor, em vez de empurrar o resto e perder o último dígito
+      const sobra = raw.length - 11;
+      if (sobra > 0) raw = (raw.slice(0,antes) + raw.slice(antes+sobra)).slice(0,11);
+
+      const fmt = pontuar(raw);
+      let caret = 0;
+      for (; antes > 0 && caret < fmt.length; caret++) if (/[\d*]/.test(fmt[caret])) antes--;
+      // Delete em cima do separador: pula, senão ele volta e o cursor não anda
+      if (e.inputType === 'deleteContentForward' && /[.-]/.test(fmt[caret]||'')) caret++;
       this.value = fmt;
-      const d = fmt.length - prev.length;
-      this.setSelectionRange(pos+d, pos+d);
+      this.setSelectionRange(caret, caret);
+    });
+
+    // Colar um CPF troca o campo inteiro, onde quer que o cursor esteja. Um
+    // trecho curto (menos de 9 posições) segue o caminho normal, no cursor.
+    $cpf.addEventListener('paste', function(e) {
+      const raw = extrairCpf(e.clipboardData.getData('text'));
+      if (raw.length < 9) return;
+      e.preventDefault();
+      this.value = pontuar(raw);
+      this.setSelectionRange(this.value.length, this.value.length);
     });
 
     [$cpf, $nome].forEach(el => el.addEventListener('keydown', e => { if(e.key==='Enter') verificar(); }));

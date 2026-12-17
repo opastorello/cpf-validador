@@ -137,6 +137,13 @@ Campos do retorno de consulta: `cpf`, `encontrado`, `nome_certidao`, `tem_regist
 - Máscaras de 9 ou 10 posições completam os dígitos verificadores com curinga
 - Caractere desconhecido → `ValueError` apontando o caractere (nunca descarte silencioso)
 
+O campo de CPF da interface (`routers/ui.py`, bloco `CPF mask`) normaliza antes de enviar:
+- `CURINGAS` inclui também os símbolos de PDF e app de banco (`•` `●` `×` `█`…). Símbolo de
+  máscara fora da lista é descartado e desloca os dígitos — acrescente lá, com teste
+- Colar 9 posições ou mais substitui o campo inteiro; `extrairCpf` acha o CPF no meio do texto
+- Campo cheio: digitar no meio troca a posição, nunca empurra o resto
+- `tests/test_ui_js.py` roda o bloco no Node com um campo falso que tem cursor
+
 ### Variações de CPF
 `services/cpf.py::generate_valid_variations` modela **um** erro de digitação. Os candidatos,
 nesta ordem, são: o próprio CPF (se válido), o CPF com os verificadores recalculados, toda

@@ -383,6 +383,8 @@ ___.879.820-__      ← campo de formulário
 
 Um caractere que não seja dígito, curinga ou separador é rejeitado com `422` apontando qual é — em vez de ser descartado silenciosamente e virar erro de tamanho.
 
+**No campo da interface**, colar um CPF ou uma máscara substitui o que estava lá, e o texto pode vir com mais coisa junto (`CPF: 151.879.820-95`, uma linha de planilha com nome ou data). Além dos curingas acima, os símbolos que PDF e app de banco usam para mascarar (`•` `●` `∙` `·` `∗` `＊` `×` `■` `█`) viram `*`. Com o campo completo, digitar no meio troca só aquela posição: para marcar um dígito ilegível, ponha o cursor antes dele e digite `*`.
+
 > Máximo de 5 wildcards na parte base (posições 0–8) = até 100.000 combinações. Configurável via `MAX_WILDCARDS_IN_MASK`.
 
 ### Recuperar CPF com erros ou dígito faltando
